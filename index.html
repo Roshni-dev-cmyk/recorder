@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Recorder</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&display=swap">
+<style>
+:root{--bg:#e8ebf0;--panel:#fff;--ink:#141820;--mute:#5a6372;--line:#cdd3dd;--rec:#e0302b;--on:#0e7c86;--stage:#0c0f14;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#10131a;--panel:#191e28;--ink:#eef1f6;--mute:#98a2b3;--line:#2c3441;--rec:#ff5a52;--on:#4cc3cd;--stage:#05070a}}
+:root[data-theme="dark"]{--bg:#10131a;--panel:#191e28;--ink:#eef1f6;--mute:#98a2b3;--line:#2c3441;--rec:#ff5a52;--on:#4cc3cd;--stage:#05070a}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.5 "Bricolage Grotesque",system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:980px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:clamp(28px,5vw,44px);font-weight:800;letter-spacing:-.02em;margin:8px 0 4px}
+.sub{color:var(--mute);margin:0 0 20px;max-width:56ch}
+.grid{display:grid;grid-template-columns:1fr 280px;gap:16px}
+@media(max-width:760px){.grid{grid-template-columns:1fr}}
+.stage{position:relative;background:var(--stage);border-radius:14px;aspect-ratio:16/9;overflow:hidden;display:grid;place-items:center}
+.stage video{width:100%;height:100%;object-fit:contain;background:var(--stage)}
+.empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:#9aa4b5;padding:24px;font-size:15px}
+.badge{position:absolute;top:12px;left:12px;display:none;align-items:center;gap:8px;background:rgba(0,0,0,.65);color:#fff;border-radius:99px;padding:5px 12px 5px 10px;font-variant-numeric:tabular-nums;font-weight:600}
+.badge.show{display:flex}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--rec)}
+.badge.live .dot{animation:blink 1.2s steps(2,start) infinite}
+@keyframes blink{50%{opacity:.2}}
+@media(prefers-reduced-motion:reduce){.badge.live .dot{animation:none}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:14px}
+.panel h2{font-size:16px;margin:0}
+.src{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;cursor:pointer;background:transparent;color:var(--ink);font:inherit;width:100%;text-align:left}
+.src[aria-pressed="true"]{border-color:var(--on);box-shadow:inset 0 0 0 1px var(--on)}
+.src .st{font-size:13px;color:var(--mute)}
+.src[aria-pressed="true"] .st{color:var(--on);font-weight:600}
+.src:disabled{opacity:.5;cursor:not-allowed}
+label.sel{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:14px;color:var(--mute)}
+select{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 8px}
+.bar{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+button.act{font:600 16px "Bricolage Grotesque",system-ui,sans-serif;border:0;border-radius:10px;padding:12px 20px;cursor:pointer;color:var(--ink);background:var(--panel);border:1px solid var(--line)}
+button.act.rec{background:var(--rec);border-color:var(--rec);color:#fff}
+button.act:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,select:focus-visible{outline:3px solid var(--on);outline-offset:2px}
+.msg{margin-top:12px;font-size:14px;color:var(--mute);min-height:21px}
+.msg.err{color:var(--rec)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Recorder</h1>
+  <p class="sub">Capture your screen, camera and microphone together. Your recording stays in this browser until you save it.</p>
+
+  <div class="grid">
+    <section>
+      <div class="stage">
+        <video id="view" playsinline muted></video>
+        <div class="empty" id="empty">Choose your sources, then press Start recording.</div>
+        <div class="badge" id="badge"><span class="dot"></span><span id="time">00:00</span></div>
+      </div>
+      <div class="bar">
+        <button class="act rec" id="start">Start recording</button>
+        <button class="act" id="pause" disabled>Pause</button>
+        <button class="act" id="stop" disabled>Stop</button>
+        <button class="act" id="save" disabled>Save video</button>
+      </div>
+      <div class="msg" id="msg" role="status"></div>
+    </section>
+
+    <aside class="panel">
+      <h2>Sources</h2>
+      <button class="src" id="bScreen" aria-pressed="true"><span>Screen</span><span class="st">On</span></button>
+      <button class="src" id="bCam" aria-pressed="true"><span>Camera</span><span class="st">On</span></button>
+      <button class="src" id="bMic" aria-pressed="true"><span>Microphone</span><span class="st">On</span></button>
+      <label class="sel">Camera position
+        <select id="corner">
+          <option value="bl">Bottom left</option>
+          <option value="br">Bottom right</option>
+          <option value="tl">Top left</option>
+          <option value="tr">Top right</option>
+        </select>
+      </label>
+      <label class="sel">Camera shape
+        <select id="shape"><option value="circle">Circle</option><option value="squircle">Squircle</option><option value="rounded">Rounded rectangle</option><option value="wide">Wide (16:9)</option><option value="oval">Oval</option><option value="hexagon">Hexagon</option><option value="portrait">Portrait</option></select>
+      </label>
+    </aside>
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const view = $('view'), msg = $('msg');
+const on = { screen:true, cam:true, mic:true };
+let streams = [], rec = null, chunks = [], blob = null, outStream = null;
+let audioCtx = null, ticker = null, tickWorker = null;
+let t0 = 0, elapsed = 0, timerId = null, objUrl = null;
+
+function say(t, err){ msg.textContent = t || ''; msg.className = 'msg' + (err ? ' err' : ''); }
+
+for (const [id, key, label] of [['bScreen','screen'],['bCam','cam'],['bMic','mic']]) {
+  $(id).addEventListener('click', () => {
+    if (rec) return;
+    on[key] = !on[key];
+    $(id).setAttribute('aria-pressed', on[key]);
+    $(id).querySelector('.st').textContent = on[key] ? 'On' : 'Off';
+  });
+}
+
+function fmt(s){ s = Math.floor(s); return String(Math.floor(s/60)).padStart(2,'0') + ':' + String(s%60).padStart(2,'0'); }
+function tick(){ $('time').textContent = fmt(elapsed + (performance.now() - t0)/1000); }
+
+function pickMime(){
+  const c = ['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm','video/mp4'];
+  return c.find(m => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
+}
+
+function makeVideo(stream){
+  const v = document.createElement('video');
+  v.muted = true; v.playsInline = true; v.srcObject = stream;
+  return v.play().then(() => v).catch(() => v);
+}
+
+function startTicker(fn){
+  try {
+    const src = 'let i=setInterval(()=>postMessage(0),33)';
+    tickWorker = new Worker(URL.createObjectURL(new Blob([src], {type:'text/javascript'})));
+    tickWorker.onmessage = fn;
+  } catch (e) { ticker = setInterval(fn, 33); }
+}
+function stopTicker(){
+  if (tickWorker) { tickWorker.terminate(); tickWorker = null; }
+  if (ticker) { clearInterval(ticker); ticker = null; }
+}
+
+const SHAPES = { circle:[1,1], squircle:[1,1], rounded:[1.6,1], wide:[1.78,1], oval:[1.4,1], hexagon:[1,1], portrait:[.75,1.3] };
+function shapePath(c, x, y, w, h, k){
+  c.beginPath();
+  if (k === 'circle' || k === 'oval') c.ellipse(x + w/2, y + h/2, w/2, h/2, 0, 0, Math.PI*2);
+  else if (k === 'hexagon') {
+    for (let i = 0; i < 6; i++) { const a = Math.PI/3*i, px = x + w/2 + w/2*Math.cos(a), py = y + h/2 + h/2*Math.sin(a); i ? c.lineTo(px, py) : c.moveTo(px, py); }
+    c.closePath();
+  } else c.roundRect(x, y, w, h, k === 'squircle' ? w*.3 : k === 'wide' ? 14 : k === 'portrait' ? 28 : 24);
+}
+
+async function start(){
+  say('');
+  if (!on.screen && !on.cam && !on.mic) { say('Turn on at least one source.', true); return; }
+  streams = []; chunks = []; blob = null;
+  let screen = null, cam = null, mic = null;
+  try {
+    if (on.screen) {
+      if (!navigator.mediaDevices?.getDisplayMedia) throw new Error('Screen capture is not available here.');
+      screen = await navigator.mediaDevices.getDisplayMedia({ video:{ frameRate:30 }, audio:true });
+      streams.push(screen);
+    }
+    if (on.cam) { cam = await navigator.mediaDevices.getUserMedia({ video:{ width:1280, height:720 } }); streams.push(cam); }
+    if (on.mic) { mic = await navigator.mediaDevices.getUserMedia({ audio:{ echoCancellation:true, noiseSuppression:true } }); streams.push(mic); }
+  } catch (e) {
+    streams.forEach(s => s.getTracks().forEach(t => t.stop())); streams = [];
+    const denied = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError');
+    say(denied ? 'Access was blocked. Allow it in the browser prompt, or open this page in its own browser tab if the preview blocks capture.' : (e.message || 'Could not start capture.'), true);
+    return;
+  }
+
+  // Video track
+  let videoTrack = null;
+  if (screen && cam) {
+    const sv = await makeVideo(screen), cv = await makeVideo(cam);
+    const st = screen.getVideoTracks()[0].getSettings();
+    const W = st.width || 1920, H = st.height || 1080;
+    const cvs = document.createElement('canvas'); cvs.width = W; cvs.height = H;
+    const ctx = cvs.getContext('2d');
+    const d = Math.round(Math.min(W, H) * 0.26), m = Math.round(d * 0.12);
+    const draw = () => {
+      const corner = $('corner').value, kind = $('shape').value, [sw, sh] = SHAPES[kind] || SHAPES.circle;
+      const w = Math.round(d * sw), h = Math.round(d * sh);
+      const x = corner.endsWith('l') ? m : W - w - m, y = corner.startsWith('t') ? m : H - h - m;
+      ctx.drawImage(sv, 0, 0, W, H);
+      ctx.save(); shapePath(ctx, x, y, w, h, kind);
+      ctx.clip();
+      const vw = cv.videoWidth || 16, vh = cv.videoHeight || 9, s = Math.max(w/vw, h/vh);
+      ctx.translate(x + w/2, y + h/2); ctx.scale(-1, 1);       // mirror like a selfie view
+      ctx.drawImage(cv, -vw*s/2, -vh*s/2, vw*s, vh*s);
+      ctx.restore();
+      ctx.lineWidth = 6; ctx.strokeStyle = '#fff'; shapePath(ctx, x, y, w, h, kind);
+      ctx.stroke();
+    };
+    draw(); startTicker(draw);   // worker timer keeps drawing while you work in other tabs
+    videoTrack = cvs.captureStream(30).getVideoTracks()[0];
+  } else if (screen) videoTrack = screen.getVideoTracks()[0];
+  else if (cam) videoTrack = cam.getVideoTracks()[0];
+
+  // Audio: mix microphone + shared tab/system audio
+  const audioSources = [mic, screen].filter(s => s && s.getAudioTracks().length);
+  let audioTrack = null;
+  if (audioSources.length) {
+    audioCtx = new AudioContext();
+    const dest = audioCtx.createMediaStreamDestination();
+    audioSources.forEach(s => audioCtx.createMediaStreamSource(new MediaStream(s.getAudioTracks())).connect(dest));
+    audioTrack = dest.stream.getAudioTracks()[0];
+  }
+
+  outStream = new MediaStream([videoTrack, audioTrack].filter(Boolean));
+  const mime = pickMime();
+  rec = new MediaRecorder(outStream, mime ? { mimeType:mime, videoBitsPerSecond:5_000_000 } : undefined);
+  rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+  rec.onstop = finish;
+  if (screen) screen.getVideoTracks()[0].addEventListener('ended', () => rec && rec.state !== 'inactive' && stop());
+
+  if (objUrl) { URL.revokeObjectURL(objUrl); objUrl = null; }
+  view.controls = false; view.removeAttribute('src'); view.srcObject = videoTrack ? new MediaStream([videoTrack]) : null;
+  view.muted = true; view.play().catch(() => {});
+  $('empty').style.display = videoTrack ? 'none' : 'grid';
+  if (!videoTrack) $('empty').textContent = 'Recording audio only.';
+
+  rec.start(1000);
+  elapsed = 0; t0 = performance.now();
+  timerId = setInterval(tick, 250);
+  $('badge').className = 'badge show live';
+  setUI('recording');
+}
+
+function pauseResume(){
+  if (!rec) return;
+  if (rec.state === 'recording') {
+    rec.pause(); elapsed += (performance.now() - t0)/1000; clearInterval(timerId);
+    $('pause').textContent = 'Resume'; $('badge').className = 'badge show'; say('Paused.');
+  } else if (rec.state === 'paused') {
+    rec.resume(); t0 = performance.now(); timerId = setInterval(tick, 250);
+    $('pause').textContent = 'Pause'; $('badge').className = 'badge show live'; say('');
+  }
+}
+
+function stop(){ if (rec && rec.state !== 'inactive') rec.stop(); }
+
+function finish(){
+  clearInterval(timerId); stopTicker();
+  streams.forEach(s => s.getTracks().forEach(t => t.stop())); streams = [];
+  if (audioCtx) { audioCtx.close(); audioCtx = null; }
+  const type = rec.mimeType || 'video/webm';
+  blob = new Blob(chunks, { type });
+  rec = null;
+  $('badge').className = 'badge show';
+  if (blob.size) {
+    objUrl = URL.createObjectURL(blob);
+    view.srcObject = null; view.src = objUrl; view.muted = false; view.controls = true;
+    $('empty').style.display = 'none';
+    say('Recording ready. Review it, then save.');
+  } else say('Nothing was recorded.', true);
+  setUI('done');
+}
+
+function setUI(mode){
+  const r = mode === 'recording';
+  $('start').disabled = r; $('pause').disabled = !r; $('stop').disabled = !r;
+  $('save').disabled = !(mode === 'done' && blob && blob.size);
+  $('pause').textContent = 'Pause';
+  $('start').textContent = mode === 'done' ? 'Record again' : 'Start recording';
+  ['bScreen','bCam','bMic'].forEach(id => $(id).disabled = r);
+}
+
+async function save(){
+  if (!blob) return;
+  const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
+  const name = 'recording-' + new Date().toISOString().slice(0,19).replace(/[:T]/g,'-') + '.' + ext;
+  if (typeof claude === 'undefined') {
+    const a = document.createElement('a'); a.href = objUrl; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove(); say('Saved ' + name + '.'); return;
+  }
+  try {
+    const dl = await claude.use('downloads');
+    if (!dl) throw { code:'unavailable' };
+    await dl.save({ filename:name, data:blob });
+    say('Saved ' + name + '.');
+  } catch (e) {
+    if (e && e.code === 'declined') say('Save cancelled.');
+    else say('Saving is not available in this view. Open the page from its own link to download the video.', true);
+  }
+}
+
+$('start').addEventListener('click', start);
+$('pause').addEventListener('click', pauseResume);
+$('stop').addEventListener('click', stop);
+$('save').addEventListener('click', save);
+</script>
+</body>
+</html>
